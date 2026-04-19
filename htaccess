@@ -1,0 +1,10 @@
+<Files "database7381094.db">
+    Require all denied
+</Files>
+
+<IfModule !mod_authz_core.c>
+    <Files "database7381094.db">
+        Order allow,deny
+        Deny from all
+    </Files>
+</IfModule>
