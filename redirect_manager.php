@@ -1,6 +1,6 @@
 <?php
-
 declare(strict_types=1);
+// exit('');
 
 date_default_timezone_set('Asia/Jakarta');
 
@@ -12,10 +12,14 @@ date_default_timezone_set('Asia/Jakarta');
 $REPORT_PASSWORD = 'pausi71';
 $DB_FILE = __DIR__ . DIRECTORY_SEPARATOR . 'database7381094.db';
 $LINKS = [
-    // 'https://www.example.com',
-    // 'https://www.google.com',
-    // 'https://www.facebook.com',
-    "https://admin.reverseipdomain.com/cam/cam/"
+    'https://www.google.com/search?q=rev+ip+site%3Areverseipdomain.com',
+    'https://www.google.com/search?q=reverse+ip+to+domains+reverseipdomain.com',
+    'https://www.google.com/search?q=rev+ip+reverseipdomain.com',
+    'https://www.google.com/search?q=reverse+ip+reverseipdomain.com',
+    'https://www.google.com/search?q=reverse+ip+lookup+reverseipdomain.com',
+    'https://www.google.com/search?q=ip+to+domains+reverseipdomain.com',
+    'https://www.google.com/search?q=domains+on+same+ip+reverseipdomain.com',
+    'https://www.google.com/search?q=check+domains+on+ip+reverseipdomain.com',
     // Tambahkan link lain di sini...
 ];
 
