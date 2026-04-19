@@ -200,8 +200,7 @@ $yesterday = date('Y-m-d', strtotime('-1 day'));
 /*
  |--------------------------------------------------------------------------
  | Endpoint: ?post
- | Mencatat kunjungan. Jika user belum redirect hari ini, endpoint ini
- | sekaligus menaikkan total_redirects dan menyimpan log redirect.
+ | Mencatat redirect. Kunjungan/total_visits dicatat di default endpoint.
  |--------------------------------------------------------------------------
  */
 if (isset($_GET['post'])) {
@@ -222,13 +221,6 @@ if (isset($_GET['post'])) {
         $user = ensureUserRow($pdo, $ip, $today);
         $alreadyRedirectedToday = ((int) $user['total_redirects']) > 0;
         $redirectLink = null;
-
-        $stmtVisit = $pdo->prepare(
-            'UPDATE users
-             SET total_visits = total_visits + 1
-             WHERE id = :id'
-        );
-        $stmtVisit->execute([':id' => (int) $user['id']]);
 
         if (!$alreadyRedirectedToday) {
             $redirectLink = chooseRandomLink($LINKS);
@@ -255,17 +247,12 @@ if (isset($_GET['post'])) {
 
         $pdo->commit();
 
-        $updatedUser = findUserByIpDate($pdo, $ip, $today);
-
         jsonResponse([
             'success' => true,
             'ip' => $ip,
             'date' => $today,
-            // 'already_redirected_today' => $alreadyRedirectedToday,
             'should_redirect' => !$alreadyRedirectedToday,
             'redirect_link' => $redirectLink,
-            // 'total_visits' => (int) ($updatedUser['total_visits'] ?? 0),
-            // 'total_redirects' => (int) ($updatedUser['total_redirects'] ?? 0),
         ]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -458,6 +445,15 @@ if (isset($_GET['report'])) {
  |--------------------------------------------------------------------------
  */
 $ip = getClientIp();
+$user = ensureUserRow($pdo, $ip, $today);
+
+$stmtVisit = $pdo->prepare(
+    'UPDATE users
+     SET total_visits = total_visits + 1
+     WHERE id = :id'
+);
+$stmtVisit->execute([':id' => (int) $user['id']]);
+
 $user = findUserByIpDate($pdo, $ip, $today);
 $alreadyRedirectedToday = $user !== null && ((int) $user['total_redirects']) > 0;
 header('Content-Type: application/javascript; charset=utf-8');
@@ -468,9 +464,7 @@ $endpoint = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $scriptPa
 $alreadyRedirectedJs = $alreadyRedirectedToday ? 'true' : 'false';
 $endpointJs = json_encode($endpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-$stmtVisit->execute([':id' => (int) $user['id']]);
-
-if ($alreadyRedirectedJs){
+if ($alreadyRedirectedToday) {
     echo <<<JS
         console.log('A1');
     JS;
