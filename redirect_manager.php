@@ -95,6 +95,12 @@ function getUserAgent(?array $payload = null): string
     return trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? 'unknown')) ?: 'unknown';
 }
 
+function getRequestReferer(): ?string
+{
+    $referer = trim((string) ($_SERVER['HTTP_REFERER'] ?? ''));
+    return $referer !== '' ? $referer : null;
+}
+
 function getDb(string $dbFile): PDO
 {
     static $pdo = null;
@@ -115,11 +121,25 @@ function getDb(string $dbFile): PDO
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ip TEXT NOT NULL,
             date TEXT NOT NULL,
+            referer TEXT NULL,
             total_visits INTEGER NOT NULL DEFAULT 0,
             total_redirects INTEGER NOT NULL DEFAULT 0,
             UNIQUE(ip, date)
         )'
     );
+
+    $userColumns = $pdo->query('PRAGMA table_info(users)')->fetchAll();
+    $hasRefererColumn = false;
+    foreach ($userColumns as $column) {
+        if (($column['name'] ?? null) === 'referer') {
+            $hasRefererColumn = true;
+            break;
+        }
+    }
+
+    if (!$hasRefererColumn) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN referer TEXT NULL');
+    }
 
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS redirects_log (
@@ -150,7 +170,7 @@ function findUserByIpDate(PDO $pdo, string $ip, string $date): ?array
     return $row ?: null;
 }
 
-function ensureUserRow(PDO $pdo, string $ip, string $date): array
+function ensureUserRow(PDO $pdo, string $ip, string $date, ?string $referer = null): array
 {
     $user = findUserByIpDate($pdo, $ip, $date);
     if ($user !== null) {
@@ -158,14 +178,20 @@ function ensureUserRow(PDO $pdo, string $ip, string $date): array
     }
 
     $stmt = $pdo->prepare(
-        'INSERT INTO users (ip, date, total_visits, total_redirects) VALUES (:ip, :date, 0, 0)'
+        'INSERT INTO users (ip, date, referer, total_visits, total_redirects)
+         VALUES (:ip, :date, :referer, 0, 0)'
     );
-    $stmt->execute([':ip' => $ip, ':date' => $date]);
+    $stmt->execute([
+        ':ip' => $ip,
+        ':date' => $date,
+        ':referer' => $referer,
+    ]);
 
     return findUserByIpDate($pdo, $ip, $date) ?? [
         'id' => (int) $pdo->lastInsertId(),
         'ip' => $ip,
         'date' => $date,
+        'referer' => $referer,
         'total_visits' => 0,
         'total_redirects' => 0,
     ];
@@ -296,7 +322,7 @@ if (isset($_GET['report'])) {
     $totalRedirectsToday = (int) $stmtRedirectsToday->fetchColumn();
 
     $stmtVisitors = $pdo->prepare(
-        'SELECT id, date, ip, total_visits, total_redirects
+        'SELECT id, date, ip, referer, total_visits, total_redirects
          FROM users
          WHERE date IN (:today, :yesterday)
          ORDER BY id DESC
@@ -386,6 +412,7 @@ if (isset($_GET['report'])) {
                                     <th>ID</th>
                                     <th>Date</th>
                                     <th>IP Address</th>
+                                    <th>Referer</th>
                                     <th>Total Visits</th>
                                     <th>Total Redirects</th>
                                 </tr>
@@ -393,7 +420,7 @@ if (isset($_GET['report'])) {
                             <tbody>
                                 <?php if (empty($visitorRows)): ?>
                                     <tr>
-                                        <td colspan="5" class="text-center py-4 text-muted">Belum ada data.</td>
+                                        <td colspan="6" class="text-center py-4 text-muted">Belum ada data.</td>
                                     </tr>
                                 <?php else: ?>
                                     <?php foreach ($visitorRows as $row): ?>
@@ -401,6 +428,13 @@ if (isset($_GET['report'])) {
                                             <td><?= (int) $row['id'] ?></td>
                                             <td><?= h((string) $row['date']) ?></td>
                                             <td><code><?= h((string) $row['ip']) ?></code></td>
+                                            <td>
+                                                <?php if (!empty($row['referer'])): ?>
+                                                    <code><?= h((string) $row['referer']) ?></code>
+                                                <?php else: ?>
+                                                    <span class="text-muted">-</span>
+                                                <?php endif; ?>
+                                            </td>
                                             <td><?= (int) $row['total_visits'] ?></td>
                                             <td><?= (int) $row['total_redirects'] ?></td>
                                         </tr>
@@ -460,10 +494,11 @@ if (isset($_GET['report'])) {
  |--------------------------------------------------------------------------
  */
 $ip = getClientIp();
+$referer = getRequestReferer();
 $pdo->beginTransaction();
 
 try {
-    $user = ensureUserRow($pdo, $ip, $today);
+    $user = ensureUserRow($pdo, $ip, $today, $referer);
 
     $stmtVisit = $pdo->prepare(
         'UPDATE users
@@ -489,11 +524,18 @@ $user = findUserByIpDate($pdo, $ip, $today);
 $alreadyRedirectedToday = $user !== null && ((int) $user['total_redirects']) > 0;
 header('Content-Type: application/javascript; charset=utf-8');
 
-$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$scheme = (
+    (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') ||
+    (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' && $_SERVER['HTTPS'] != '0') ||
+    (!empty($_SERVER['REQUEST_SCHEME']) && strtolower($_SERVER['REQUEST_SCHEME']) === 'https') ||
+    (!empty($_SERVER['SERVER_PORT']) && (string)$_SERVER['SERVER_PORT'] === '443')
+) ? 'https' : 'http';
 $scriptPath = strtok((string) ($_SERVER['REQUEST_URI'] ?? '/redirect_manager.php'), '?') ?: '/redirect_manager.php';
 $endpoint = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $scriptPath . '?post';
 $alreadyRedirectedJs = $alreadyRedirectedToday ? 'true' : 'false';
 $endpointJs = json_encode($endpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$referer = $_SERVER['HTTP_REFERER'] ?? null;
+$origin  = $_SERVER['HTTP_ORIGIN'] ?? null;
 
 if ($alreadyRedirectedToday) {
     $randomString = bin2hex(random_bytes(24));
