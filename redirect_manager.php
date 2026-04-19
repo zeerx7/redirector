@@ -84,22 +84,15 @@ function getClientIp(?array $payload = null): string
 
 function getUserAgent(?array $payload = null): string
 {
+    if (isset($_GET['user_agent']) && trim((string) $_GET['user_agent']) !== '') {
+        return trim((string) $_GET['user_agent']);
+    }
+
     if ($payload !== null && isset($payload['user_agent']) && trim((string) $payload['user_agent']) !== '') {
         return trim((string) $payload['user_agent']);
     }
 
     return trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? 'unknown')) ?: 'unknown';
-}
-
-function getRequestBody(): array
-{
-    $raw = file_get_contents('php://input') ?: '';
-    if ($raw === '') {
-        return [];
-    }
-
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : [];
 }
 
 function getDb(string $dbFile): PDO
@@ -210,14 +203,14 @@ $yesterday = date('Y-m-d', strtotime('-1 day'));
  |--------------------------------------------------------------------------
  */
 if (isset($_GET['post'])) {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         jsonResponse([
             'success' => false,
-            'message' => 'Gunakan method POST untuk endpoint ?post'
+            'message' => 'Gunakan method GET untuk endpoint ?post'
         ], 405);
     }
 
-    $payload = getRequestBody();
+    $payload = $_GET;
     $ip = getClientIp($payload);
     $userAgent = getUserAgent($payload);
 
@@ -527,6 +520,11 @@ echo <<<JS
 
         document.addEventListener('DOMContentLoaded', () => {
             let hasRedirected = false;
+            const buildEndpoint = () => {
+                const url = new URL(endpoint, window.location.href);
+                url.searchParams.set('user_agent', navigator.userAgent);
+                return url.toString();
+            };
 
             const redirectHandler = async (event) => {
                 if (hasRedirected) {
@@ -546,15 +544,8 @@ echo <<<JS
                 hasRedirected = true;
 
                 try {
-                    const response = await fetch(endpoint, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            ip: '',
-                            user_agent: navigator.userAgent
-                        })
+                    const response = await fetch(buildEndpoint(), {
+                        method: 'GET'
                     });
                     const data = await response.json();
 
