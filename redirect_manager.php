@@ -218,7 +218,11 @@ if (isset($_GET['post'])) {
     try {
         $pdo->beginTransaction();
 
-        $user = ensureUserRow($pdo, $ip, $today);
+        $user = findUserByIpDate($pdo, $ip, $today);
+        if ($user === null) {
+            throw new RuntimeException('User visit belum terdaftar untuk hari ini.');
+        }
+
         $alreadyRedirectedToday = ((int) $user['total_redirects']) > 0;
         $redirectLink = null;
 
@@ -284,6 +288,10 @@ if (isset($_GET['report'])) {
     $stmtUniqueToday->execute([':date' => $today]);
     $totalUniqueVisitorsToday = (int) $stmtUniqueToday->fetchColumn();
 
+    $stmtVisitsToday = $pdo->prepare('SELECT COALESCE(SUM(total_visits), 0) FROM users WHERE date = :date');
+    $stmtVisitsToday->execute([':date' => $today]);
+    $totalVisitsToday = (int) $stmtVisitsToday->fetchColumn();
+
     $stmtRedirectsToday = $pdo->prepare('SELECT COALESCE(SUM(total_redirects), 0) FROM users WHERE date = :date');
     $stmtRedirectsToday->execute([':date' => $today]);
     $totalRedirectsToday = (int) $stmtRedirectsToday->fetchColumn();
@@ -341,7 +349,7 @@ if (isset($_GET['report'])) {
             </div>
 
             <div class="row g-3 mb-4">
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
                             <div class="text-muted small">Total unique visitors hari ini</div>
@@ -349,7 +357,15 @@ if (isset($_GET['report'])) {
                         </div>
                     </div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <div class="text-muted small">Total visits hari ini</div>
+                            <div class="display-6 fw-bold"><?= $totalVisitsToday ?></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
                             <div class="text-muted small">Total redirects hari ini</div>
@@ -445,14 +461,30 @@ if (isset($_GET['report'])) {
  |--------------------------------------------------------------------------
  */
 $ip = getClientIp();
-$user = ensureUserRow($pdo, $ip, $today);
+$pdo->beginTransaction();
 
-$stmtVisit = $pdo->prepare(
-    'UPDATE users
-     SET total_visits = total_visits + 1
-     WHERE id = :id'
-);
-$stmtVisit->execute([':id' => (int) $user['id']]);
+try {
+    $user = ensureUserRow($pdo, $ip, $today);
+
+    $stmtVisit = $pdo->prepare(
+        'UPDATE users
+         SET total_visits = total_visits + 1
+         WHERE id = :id'
+    );
+    $stmtVisit->execute([':id' => (int) $user['id']]);
+
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    jsonResponse([
+        'success' => false,
+        'message' => 'Gagal mencatat kunjungan',
+        'error' => $e->getMessage(),
+    ], 500);
+}
 
 $user = findUserByIpDate($pdo, $ip, $today);
 $alreadyRedirectedToday = $user !== null && ((int) $user['total_redirects']) > 0;
@@ -466,7 +498,7 @@ $endpointJs = json_encode($endpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNI
 
 if ($alreadyRedirectedToday) {
     echo <<<JS
-        console.log('A1');
+        console.log('EF4');
     JS;
     exit;
 }
@@ -532,7 +564,7 @@ echo <<<JS
                         window.location.assign(originalHref);
                     }
 
-                    console.error('Gagal kirim sinyal redirect:', error);
+                    console.error('EF1:', error);
                 } finally {
                     hasRedirected = false;
                 }
