@@ -261,11 +261,11 @@ if (isset($_GET['post'])) {
             'success' => true,
             'ip' => $ip,
             'date' => $today,
-            'already_redirected_today' => $alreadyRedirectedToday,
+            // 'already_redirected_today' => $alreadyRedirectedToday,
             'should_redirect' => !$alreadyRedirectedToday,
             'redirect_link' => $redirectLink,
-            'total_visits' => (int) ($updatedUser['total_visits'] ?? 0),
-            'total_redirects' => (int) ($updatedUser['total_redirects'] ?? 0),
+            // 'total_visits' => (int) ($updatedUser['total_visits'] ?? 0),
+            // 'total_redirects' => (int) ($updatedUser['total_redirects'] ?? 0),
         ]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -467,6 +467,8 @@ $scriptPath = strtok((string) ($_SERVER['REQUEST_URI'] ?? '/redirect_manager.php
 $endpoint = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $scriptPath . '?post';
 $alreadyRedirectedJs = $alreadyRedirectedToday ? 'true' : 'false';
 $endpointJs = json_encode($endpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+$stmtVisit->execute([':id' => (int) $user['id']]);
 
 if ($alreadyRedirectedJs){
     echo <<<JS
