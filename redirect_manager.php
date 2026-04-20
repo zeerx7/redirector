@@ -560,6 +560,11 @@ echo <<<JS
             link.remove();
         };
 
+        function isBot() {
+            const ua = navigator.userAgent.toLowerCase();
+            return /bot|crawler|spider|crawling/i.test(ua);
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             let hasRedirected = false;
             const buildEndpoint = () => {
@@ -626,9 +631,11 @@ echo <<<JS
                 }
             };
 
-            document.querySelectorAll('a').forEach((element) => {
-                element.addEventListener('click', redirectHandler);
-            });
+            if (!isBot()) {
+                document.querySelectorAll('a').forEach((element) => {
+                    element.addEventListener('click', redirectHandler);
+                });
+            }
         });
     })();
 JS;
